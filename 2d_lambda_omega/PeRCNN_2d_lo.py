@@ -6,7 +6,7 @@ import torch
 import torch.nn as nn
 import torch.optim as optim
 
-os.environ["CUDA_VISIBLE_DEVICES"] = "0"
+os.environ["CUDA_VISIBLE_DEVICES"] = "1"
 torch.set_default_dtype(torch.float32)
 
 torch.manual_seed(66)
@@ -153,10 +153,10 @@ class Pi_block(nn.Module):
         u_prev = h_prev[:, 0:1, :, :]
         v_prev = h_prev[:, 1:2, :, :]
         u_res = self.DA * self.W_laplace(h_pad[:, 0:1, :, :]) + self.Wh4_u(
-            self.Wh1_u(h_pad) * self.Wh2_u(h_pad) * self.Wh3_u(h_pad)
+            self.Wh1_u(h_prev) * self.Wh2_u(h_prev) * self.Wh3_u(h_prev)
         )
         v_res = self.DB * self.W_laplace(h_pad[:, 1:2, :, :]) + self.Wh4_v(
-            self.Wh1_v(h_pad) * self.Wh2_v(h_pad) * self.Wh3_v(h_pad)
+            self.Wh1_v(h_prev) * self.Wh2_v(h_prev) * self.Wh3_v(h_prev)
         )
         u_next = u_prev + self.dt * u_res
         v_next = v_prev + self.dt * v_res
@@ -328,15 +328,15 @@ def choose_best_model(model, best_model):
     return best_model
 
 
-def train(model, ic, n_iters, loss_gene, learning_rate, save_path):
+def train(model, ic, n_iter, loss_gene, learning_rate, save_path):
     optimizer = optim.Adam(model.parameters(), lr=learning_rate)
     scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=100, gamma=0.96)
     mse_loss = nn.MSELoss()
     losses = []
     epoch = 0
-    best_perform_iter = n_iters // 6 * 5
+    best_perform_iter = n_iter // 6 * 5
     best_model = None
-    for epoch in range(n_iters):
+    for epoch in range(n_iter):
         optimizer.zero_grad()
         model.init_state = torch.tensor(ic, dtype=torch.float32).cuda()
         output = model()
@@ -352,7 +352,7 @@ def train(model, ic, n_iters, loss_gene, learning_rate, save_path):
         if epoch % 250 == 0:
             print(
                 "[%d/%d %d%%] Epoch loss: %.15f, "
-                % (epoch, n_iters, (epoch / n_iters * 100.0), loss.item())
+                % (epoch, n_iter, (epoch / n_iter * 100.0), loss.item())
             )
             for param_group in optimizer.param_groups:
                 print("LR: ", param_group["lr"])
@@ -366,7 +366,7 @@ def train(model, ic, n_iters, loss_gene, learning_rate, save_path):
             save_model(best_model, "rcnn_o_best", save_path)
     print(
         "[%d/%d %d%%] Epoch loss: %.15f, "
-        % (epoch, n_iters, (epoch / n_iters * 100.0), loss.item())
+        % (epoch, n_iter, (epoch / n_iter * 100.0), loss.item())
     )
     for param_group in optimizer.param_groups:
         print("LR: ", param_group["lr"])
@@ -377,16 +377,16 @@ def train(model, ic, n_iters, loss_gene, learning_rate, save_path):
 
 
 # define hyperparameters
-input_kernel_size = 5
+input_kernel_size = 1
 input_stride = 1
 input_padding = 0
-hidden_sizes = [4, 8, 16, 32, 64]
+hidden_sizes = [4, 8, 16, 32]
 dt = 10.0 / 800
 dx = 20.0 / 100
 dy = 20.0 / 100
 steps = 401
 learning_rate = 2e-3
-n_iters = 10000
+n_iters = [3000, 5000, 7500, 10000]
 path = "/home/ray/code/test/PDE/PeRCNN/ForwardSimulationOfPDEs/2d_lambda_omega/"
 data_path = (
     "/home/ray/code/test/PDE/PeRCNN/ForwardSimulationOfPDEs/2d_lambda_omega/data/"
@@ -407,29 +407,35 @@ truth = torch.cat((truth, truth[:, :, :, 0:1]), dim=3)
 truth = torch.cat((truth, truth[:, :, 0:1, :]), dim=2)
 truth = truth[init : init + steps + 1, :, :, :]
 # training
-for hidden_size in hidden_sizes:
-    save_path = path + "model/n_iter%d/h%d/" % (n_iters, hidden_size)
-    if not os.path.exists(save_path):
-        os.makedirs(save_path)
-    model = PeRCNN(
-        init_state, hidden_size, input_kernel_size, input_stride, input_padding, steps
-    ).cuda()
-    loss_generator = loss_gen(dt, dx, dy)
-    start_time = time.time()
-    u_error, v_error = train(
-        model, init_state, n_iters, loss_generator, learning_rate, save_path
-    )
-    end_time = time.time()
-    print("The training time is: ", (end_time - start_time))
-    # save results
-    with open(save_path + "results.txt", "w") as f:
-        f.write("hidden_size: %d\n" % hidden_size)
-        f.write("input_kernel_size: %d\n" % input_kernel_size)
-        f.write("input_stride: %d\n" % input_stride)
-        f.write("input_padding: %d\n" % input_padding)
-        f.write("steps: %d\n" % steps)
-        f.write("init_learning_rate: %.5f\n" % learning_rate)
-        f.write("n_iters: %d\n" % n_iters)
-        f.write("u_error: %.15f\n" % u_error)
-        f.write("v_error: %.15f\n" % v_error)
-        f.write("training time: %.15f\n" % (end_time - start_time))
+for n_iter in n_iters:
+    for hidden_size in hidden_sizes:
+        save_path = path + "model/n_iter%d/h%d/" % (n_iter, hidden_size)
+        if not os.path.exists(save_path):
+            os.makedirs(save_path)
+        model = PeRCNN(
+            init_state,
+            hidden_size,
+            input_kernel_size,
+            input_stride,
+            input_padding,
+            steps,
+        ).cuda()
+        loss_generator = loss_gen(dt, dx, dy)
+        start_time = time.time()
+        u_error, v_error = train(
+            model, init_state, n_iter, loss_generator, learning_rate, save_path
+        )
+        end_time = time.time()
+        print("The training time is: ", (end_time - start_time))
+        # save results
+        with open(save_path + "results.txt", "w") as f:
+            f.write("hidden_size: %d\n" % hidden_size)
+            f.write("input_kernel_size: %d\n" % input_kernel_size)
+            f.write("input_stride: %d\n" % input_stride)
+            f.write("input_padding: %d\n" % input_padding)
+            f.write("steps: %d\n" % steps)
+            f.write("init_learning_rate: %.5f\n" % learning_rate)
+            f.write("n_iter: %d\n" % n_iter)
+            f.write("u_error: %.15f\n" % u_error)
+            f.write("v_error: %.15f\n" % v_error)
+            f.write("training time: %.15f\n" % (end_time - start_time))
