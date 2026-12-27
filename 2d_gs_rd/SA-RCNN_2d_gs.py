@@ -364,9 +364,6 @@ def train(model, ic, n_iters, loss_gene, learning_rate, save_path):
         output = model()
         output = torch.cat(tuple(output), dim=0)
         f_u, f_v = loss_gene(output)
-        loss = mse_loss(f_u, torch.zeros_like(f_u)) + mse_loss(
-            f_v, torch.zeros_like(f_v)
-        )
         loss_u_t = torch.sum(torch.square(f_u), dim=(2, 3))
         loss_v_t = torch.sum(torch.square(f_v), dim=(2, 3))
         # self adaptive weights for time steps

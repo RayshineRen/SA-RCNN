@@ -184,7 +184,7 @@ class Pi_block(nn.Module):
             self.nu_up * torch.sigmoid(self.CA) * self.W_laplace(h_pad[:, 0:1, :, :])
         )
         v_lap = (
-            self.nu_up * torch.sigmoid(self.CA) * self.W_laplace(h_pad[:, 1:2, :, :])
+            self.nu_up * torch.sigmoid(self.CB) * self.W_laplace(h_pad[:, 1:2, :, :])
         )
         u_layer1 = self.Conv11_u(h_pad) * self.Conv12_u(h_pad) * self.Conv13_u(h_pad)
         u_delta = u_lap + self.Conv_out_u(u_layer1)
